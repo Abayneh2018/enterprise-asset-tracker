@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enterprise Asset Tracker</title>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #f4f7f6; margin: 0; padding: 30px; }
+        .container { max-width: 1000px; margin: 0 auto; background: white; padding: 25px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h1 { color: #2c3e50; margin-top: 0; }
+        .form-group, .filter-group { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+        .filter-group { background: #eef2f5; padding: 15px; border-radius: 6px; }
+        input, select, button { padding: 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; }
+        input[type="text"] { flex: 2; min-width: 180px; }
+        select { flex: 1; min-width: 130px; }
+        button { background-color: #27ae60; color: white; border: none; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        button:hover { background-color: #219150; }
+        button.delete-btn { background-color: #e74c3c; padding: 6px 12px; }
+        button.delete-btn:hover { background-color: #c0392b; }
+        button.update-btn { background-color: #2980b9; padding: 6px 12px; margin-right: 5px; }
+        button.update-btn:hover { background-color: #1f618d; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { text-align: left; padding: 12px; border-bottom: 1px solid #ddd; }
+        th { background-color: #34495e; color: white; }
+        tr:hover { background-color: #f1f1f1; }
+        .badge { padding: 4px 8px; border-radius: 12px; font-size: 12px; font-weight: bold; color: white; display: inline-block; }
+        .badge-AVAILABLE { background-color: #27ae60; }
+        .badge-ASSIGNED { background-color: #2980b9; }
+        .badge-REPAIR { background-color: #e67e22; }
+        .status-select { padding: 4px; font-size: 13px; }
+        .alert { padding: 10px; border-radius: 4px; margin-bottom: 15px; display: none; font-weight: bold; }
+        .alert-error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .alert-success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🏢 Enterprise Asset Tracker</h1>
+
+    <!-- Alert Notifications -->
+    <div id="alertBox" class="alert"></div>
+
+    <!-- Form to Add New Asset -->
+    <h3>Add New Asset</h3>
+    <form id="assetForm" onsubmit="addAsset(event)">
+        <div class="form-group">
+            <input type="text" id="assetName" placeholder="Asset Name (e.g., Dell Monitor)">
+            <input type="text" id="assetCategory" placeholder="Category (e.g., Display)">
+            <select id="assetStatus">
+                <option value="AVAILABLE">AVAILABLE</option>
+                <option value="ASSIGNED">ASSIGNED</option>
+                <option value="REPAIR">REPAIR</option>
+            </select>
+            <button type="submit">+ Add Asset</button>
+        </div>
+    </form>
+
+    <!-- Filter & Search Controls -->
+    <h3>Filter Assets</h3>
+    <div class="filter-group">
+        <input type="text" id="searchInput" placeholder="Search by name or category..." oninput="filterAssets()">
+        <select id="statusFilter" onchange="filterAssets()">
+            <option value="ALL">All Statuses</option>
+            <option value="AVAILABLE">AVAILABLE</option>
+            <option value="ASSIGNED">ASSIGNED</option>
+            <option value="REPAIR">REPAIR</option>
+        </select>
+    </div>
+
+    <!-- Assets Table -->
+    <table>
+        <thead>
+        <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Category</th>
+            <th>Status</th>
+            <th>Actions</th>
+        </tr>
+        </thead>
+        <tbody id="assetTableBody">
+        <!-- Rows injected dynamically -->
+        </tbody>
+    </table>
+</div>
+
+<script>
+    const API_URL = 'http://localhost:8080/api/assets';
+    let allAssets = [];
+
+    function showAlert(message, isError = false) {
+        const alertBox = document.getElementById('alertBox');
+        alertBox.className = `alert ${isError ? 'alert-error' : 'alert-success'}`;
+        alertBox.innerText = message;
+        alertBox.style.display = 'block';
+        setTimeout(() => alertBox.style.display = 'none', 4000);
+    }
+
+    // 1. Fetch All Assets
+    async function loadAssets() {
+        try {
+            const response = await fetch(API_URL);
+            allAssets = await response.json();
+            renderTable(allAssets);
+        } catch (error) {
+            showAlert('Failed to connect to backend server.', true);
+        }
+    }
+
+    // Render Table Rows
+    function renderTable(assets) {
+        const tableBody = document.getElementById('assetTableBody');
+        tableBody.innerHTML = '';
+
+        if (assets.length === 0) {
+            tableBody.innerHTML = '<tr><td colspan="5" style="text-align:center;">No matching assets found.</td></tr>';
+            return;
+        }
+
+        assets.forEach(asset => {
+            const row = document.createElement('tr');
+            row.innerHTML = `
+                <td>${asset.id}</td>
+                <td><strong>${asset.name}</strong></td>
+                <td>${asset.category}</td>
+                <td>
+                    <select class="status-select" id="status-${asset.id}">
+                        <option value="AVAILABLE" ${asset.status === 'AVAILABLE' ? 'selected' : ''}>AVAILABLE</option>
+                        <option value="ASSIGNED" ${asset.status === 'ASSIGNED' ? 'selected' : ''}>ASSIGNED</option>
+                        <option value="REPAIR" ${asset.status === 'REPAIR' ? 'selected' : ''}>REPAIR</option>
+                    </select>
+                </td>
+                <td>
+                    <button class="update-btn" onclick="updateAssetStatus(${asset.id}, '${asset.name}', '${asset.category}')">Save</button>
+                    <button class="delete-btn" onclick="deleteAsset(${asset.id})">Delete</button>
+                </td>
+            `;
+            tableBody.appendChild(row);
+        });
+    }
+
+    // 2. Filter & Search
+    function filterAssets() {
+        const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+        const selectedStatus = document.getElementById('statusFilter').value;
+
+        const filtered = allAssets.filter(asset => {
+            const matchesSearch = asset.name.toLowerCase().includes(searchTerm) ||
+                                  asset.category.toLowerCase().includes(searchTerm);
+            const matchesStatus = selectedStatus === 'ALL' || asset.status === selectedStatus;
+            return matchesSearch && matchesStatus;
+        });
+
+        renderTable(filtered);
+    }
+
+    // 3. Add Asset
+    async function addAsset(event) {
+        event.preventDefault();
+
+        const name = document.getElementById('assetName').value.trim();
+        const category = document.getElementById('assetCategory').value.trim();
+        const status = document.getElementById('assetStatus').value;
+
+        if (!name || !category) {
+            showAlert('Please fill out all required fields.', true);
+            return;
+        }
+
+        try {
+            const response = await fetch(API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, category, status })
+            });
+
+            if (response.ok) {
+                showAlert('Asset created successfully!');
+                document.getElementById('assetForm').reset();
+                loadAssets();
+            } else {
+                showAlert('Failed to create asset. Check backend validation.', true);
+            }
+        } catch (error) {
+            showAlert('Error submitting asset request.', true);
+        }
+    }
+
+    // 4. Update Asset
+    async function updateAssetStatus(id, name, category) {
+        const selectedStatus = document.getElementById(`status-${id}`).value;
+
+        try {
+            const response = await fetch(`${API_URL}/${id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, category, status: selectedStatus })
+            });
+
+            if (response.ok) {
+                showAlert(`Asset #${id} updated to ${selectedStatus}!`);
+                loadAssets();
+            }
+        } catch (error) {
+            showAlert('Failed to update asset status.', true);
+        }
+    }
+
+    // 5. Delete Asset
+    async function deleteAsset(id) {
+        if (!confirm(`Are you sure you want to delete Asset #${id}?`)) return;
+
+        try {
+            const response = await fetch(`${API_URL}/${id}`, { method: 'DELETE' });
+            if (response.ok) {
+                showAlert(`Asset #${id} deleted.`);
+                loadAssets();
+            }
+        } catch (error) {
+            showAlert('Failed to delete asset.', true);
+        }
+    }
+
+    loadAssets();
+</script>
+
+</body>
+</html>

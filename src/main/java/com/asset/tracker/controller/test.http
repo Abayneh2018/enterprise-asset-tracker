@@ -1,0 +1,9 @@
+### Create a test asset
+POST http://localhost:8080/api/assets
+Content-Type: application/json
+
+{
+  "name": "MacBook Pro M3",
+  "category": "Laptop",
+  "status": "ASSIGNED"
+}
